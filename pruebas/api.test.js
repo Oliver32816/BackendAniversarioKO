@@ -13,8 +13,9 @@ import { redParaContar } from '../src/utils/cliente.js';
 
 const S = (c) => c.repeat(40), ORIGEN = 'http://localhost:5173';
 const carpeta = mkdtempSync(join(tmpdir(), 'ani-'));
-for (const t of ['fotos', 'pdf', 'audios']) mkdirSync(join(carpeta, t));
+for (const t of ['fotos', 'pdf', 'audios', 'textos']) mkdirSync(join(carpeta, t));
 writeFileSync(join(carpeta, 'fotos', 'a b.jpg'), 'foto'); writeFileSync(join(carpeta, 'fotos', '.oculta.jpg'), 'x'); writeFileSync(join(carpeta, 'secreto.txt'), 'no');
+writeFileSync(join(carpeta, 'audios', 'saludo.mp3'), 'voz'); writeFileSync(join(carpeta, 'textos', 'historia.json'), '{"portada":"hola"}');
 symlinkSync('/etc/passwd', join(carpeta, 'fotos', 'enlace.jpg'));
 const env = { ...process.env, DB_APP_CLAVE: S('a'), DB_LECTURA_CLAVE: S('b'), SECRETO_HMAC: S('c'), CLAVE_COFRE: '123456', ORIGENES_PERMITIDOS: ORIGEN, COOKIE_SEGURA: 'false', PROXIES_CONFIABLES: '1', CARPETA_ALMACEN: carpeta };
 const cli = (archivo, ...args) => execFileSync('node', [`scripts/${archivo}.js`, ...args], { env, encoding: 'utf8' });
@@ -53,9 +54,15 @@ test('recorrido completo: registro, cofre, contenido, visitas y salir', async ()
   assert.equal((await pedir('/api/auth/registro', { cuerpo: { ...datos, correo: 'ana@prueba.mx' } })).estado, 400, 'código usado');
   const { cookie } = reg;
   assert.equal((await pedir('/api/contenido', { cookie })).json.error.codigo, 'COFRE_CERRADO');
+  assert.equal((await pedir('/api/archivos/fotos/a%20b.jpg', { cookie })).json.error.codigo, 'COFRE_CERRADO');
+  assert.equal((await pedir('/api/archivos/audios/saludo.mp3', { cookie })).estado, 200, 'el capitán habla desde el candado');
+  assert.equal((await pedir('/api/archivos/audios/saludo.mp3')).estado, 401);
+  assert.equal((await pedir('/api/archivos/textos/historia.json', { cookie })).estado, 403);
   assert.equal((await pedir('/api/cofre/abrir', { cookie, cuerpo: { clave: '000000' } })).json.error.codigo, 'CLAVE_INCORRECTA');
   await Promise.all(Array.from({ length: 5 }, () => pedir('/api/cofre/abrir', { cookie, cuerpo: { clave: '123456' } })));
   const c = await pedir('/api/contenido', { cookie });
+  assert.deepEqual(c.json.historia, { portada: 'hola' }); assert.equal(c.json.carta, null, 'un texto que falta no rompe la página');
+  assert.equal((await pedir('/api/archivos/textos/historia.json', { cookie })).estado, 404);
   assert.equal(c.json.visitas, 1, 'varias aperturas seguidas son una visita');
   assert.deepEqual(c.json.fotos.map((f) => f.url), ['/api/archivos/fotos/a%20b.jpg'], 'ni ocultas ni enlaces');
   assert.equal((await pedir(c.json.fotos[0].url, { cookie })).json, 'foto');

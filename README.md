@@ -21,7 +21,7 @@ backend/
 ├─ db/migraciones/   tablas y permisos
 ├─ scripts/          comandos de administración
 ├─ pruebas/          pruebas automáticas y api.http
-├─ almacen/          fotos, pdf, audios y cartas (fuera de git)
+├─ almacen/          fotos, pdf, audios y textos (fuera de git)
 ├─ docker-compose.yml   solo PostgreSQL
 └─ ecosystem.config.cjs PM2
 ```
@@ -66,6 +66,7 @@ pm2 restart aniversario-api
 
 `almacen/` no va en git porque es personal. Se copia una vez al servidor y solo se entrega a quien inició sesión y abrió el cofre.
 Una imagen nueva en `almacen/fotos/` aparece sola; su título y descripción van en `almacen/fotos/fotos.json`.
+Los poemas y la carta están en `almacen/textos/`; al guardar un cambio se ve al recargar la página.
 
 ## API
 
@@ -76,6 +77,7 @@ Una imagen nueva en `almacen/fotos/` aparece sola; su título y descripción van
 | `POST /api/auth/entrar` · `correo, clave` | todos |
 | `GET /api/auth/yo`, `POST /api/auth/salir` | con sesión |
 | `POST /api/cofre/abrir` · `clave`, `POST /api/cofre/cerrar` | con sesión |
+| `GET /api/archivos/audios/:nombre` | con sesión |
 | `GET /api/contenido`, `GET /api/archivos/:tipo/:nombre` | cofre abierto |
 | `GET /api/admin/accesos`, `GET /api/admin/resumen` | administrador |
 

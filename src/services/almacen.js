@@ -21,5 +21,11 @@ export function crearAlmacen(carpeta) {
       return { url: `/api/archivos/fotos/${encodeURIComponent(archivo)}`, titulo: texto(n.titulo, 60) ?? 'Nuevo recuerdo', descripcion: texto(n.descripcion, 120) ?? '', alt: texto(n.alt, 200) ?? 'Foto de Karlita y Oliver', foco: texto(n.foco, 20) ?? '50% 50%', ancha: n.ancha === true };
     });
   }
-  return { listar, fotos, carpeta };
+  /** Poemas y cartas. Viven aquí, y no en el frontend, para que solo los lea quien abrió el cofre. */
+  async function leerTexto(nombre) {
+    try { return JSON.parse(await readFile(join(carpeta, 'textos', `${nombre}.json`), 'utf8')); } catch (e) { console.error(`textos/${nombre}.json no se pudo leer:`, e.message); return null; }
+  }
+  const textos = async () => ({ historia: await leerTexto('historia'), carta: await leerTexto('carta') });
+
+  return { listar, fotos, textos, carpeta };
 }

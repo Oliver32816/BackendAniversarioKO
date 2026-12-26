@@ -6,7 +6,7 @@ import { crearContenidoController } from './controllers/contenido.controller.js'
 import { cabeceras, limiteGeneral } from './middleware/cabeceras.js';
 import { manejarErrores, noEncontrado } from './middleware/errores.js';
 import { mismoOrigen } from './middleware/proteccion.js';
-import { crearSesiones, exigirAdmin, exigirCofre } from './middleware/sesion.js';
+import { crearSesiones, exigirAdmin } from './middleware/sesion.js';
 import { adminRoutes } from './routes/admin.routes.js';
 import { authRoutes } from './routes/auth.routes.js';
 import { cofreRoutes } from './routes/cofre.routes.js';
@@ -30,7 +30,7 @@ export function crearApp({ config, db }) {
   app.use('/api/auth', authRoutes(crearAuthController(piezas), sesiones));
   app.use('/api/admin', sesiones.exigir, exigirAdmin, adminRoutes(crearAdminController(piezas)));
   app.use('/api/cofre', sesiones.exigir, cofreRoutes(crearCofreController(piezas)));
-  app.use('/api', sesiones.exigir, exigirCofre, contenidoRoutes(crearContenidoController(piezas)));
+  app.use('/api', sesiones.exigir, contenidoRoutes(crearContenidoController(piezas)));
 
   app.use(noEncontrado, manejarErrores);
   return app;
