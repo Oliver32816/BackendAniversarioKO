@@ -5,6 +5,8 @@ const correo = z.string({ error: 'Escribe tu correo.' }).trim().toLowerCase().ma
 
 export const Entrada = z.strictObject({ correo, clave: z.string({ error: 'Escribe tu contraseña.' }).min(1, 'Escribe tu contraseña.').max(128, 'Contraseña demasiado larga.') });
 
+export const EntradaGoogle = z.strictObject({ credencial: z.string().min(20).max(6000) });
+
 export const Registro = z.strictObject({
   nombre: z.string({ error: 'Escribe tu nombre.' }).trim().min(2, 'Escribe tu nombre.').max(60, 'Nombre demasiado largo.').regex(/^[\p{L}\p{M}\p{N} .'-]+$/u, 'Usa solo letras, números y espacios.'),
   correo,

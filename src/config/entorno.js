@@ -22,10 +22,9 @@ const esquema = z.object({
   COOKIE_SEGURA: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
   PROXIES_CONFIABLES: z.coerce.number().int().min(0).max(5).default(1),
   CARPETA_ALMACEN: carpeta.default(resolve(raiz, 'almacen')),
-  // Opcionales: sin ellas la página funciona igual, solo que sin el botón de Google
-  GOOGLE_CLIENTE_ID: z.string().trim().default(''),
-  GOOGLE_CLIENTE_SECRETO: z.string().trim().default(''),
-}).refine((c) => Boolean(c.GOOGLE_CLIENTE_ID) === Boolean(c.GOOGLE_CLIENTE_SECRETO), { path: ['GOOGLE_CLIENTE_ID'], message: 'escribe también GOOGLE_CLIENTE_SECRETO, o deja vacías las dos' });
+  // Opcional y público: sin él la página funciona igual, solo que sin el botón de Google
+  GOOGLE_CLIENTE_ID: z.string().trim().regex(/^(\d+-[\w-]+\.apps\.googleusercontent\.com)?$/, 'debe terminar en .apps.googleusercontent.com').default(''),
+});
 
 /** Lee y valida las variables de entorno. Si falta algo, la API no arranca. */
 export function leerConfig(entorno = process.env) {

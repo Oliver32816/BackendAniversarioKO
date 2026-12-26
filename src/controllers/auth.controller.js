@@ -8,7 +8,7 @@ import { redParaContar } from '../utils/cliente.js';
 
 const publico = (u) => ({ nombre: u.nombre, correo: u.correo, rol: u.rol });
 
-export function crearAuthController({ db, config, sesiones, freno, google, anotar }) {
+export function crearAuthController({ db, config, sesiones, freno, anotar }) {
   async function entrar(req, res) {
     const d = validar(Entrada, req.body), red = redParaContar(req.ip), par = `${d.correo}|${red}`;
     const { rows: [u] } = await db.app.query('SELECT id, nombre, correo, rol, clave_hash FROM usuarios WHERE correo = $1', [d.correo]);
@@ -57,9 +57,6 @@ export function crearAuthController({ db, config, sesiones, freno, google, anota
     res.status(201).json({ usuario: publico(usuario) });
   }
 
-  /** Le dice al frontend qué formas de entrar están encendidas. */
-  const opciones = (_req, res) => res.json({ google: Boolean(google) });
-
   const yo = (req, res) => res.json({ usuario: publico(req.usuario), cofreAbierto: req.sesion.cofreAbierto });
 
   async function salir(req, res) {
@@ -67,5 +64,5 @@ export function crearAuthController({ db, config, sesiones, freno, google, anota
     res.status(204).end();
   }
 
-  return { entrar, registrar, opciones, yo, salir };
+  return { entrar, registrar, yo, salir };
 }

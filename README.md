@@ -59,16 +59,17 @@ pm2 restart aniversario-api
 | `npm run usuarios:invitar -- correo@ejemplo.com` | Invitar a alguien (un uso, 7 días) |
 | `npm run usuarios:invitar -- correo@ejemplo.com --admin` | Invitar a un administrador |
 | `npm run usuarios:clave -- correo@ejemplo.com` | Contraseña nueva y cierre de sus sesiones |
+| `npm run google:id -- ID` | Encender el botón de Google |
 | `npm run bd:respaldar` | Copia de la base en `respaldos/` |
 | `npm test` | Pruebas (necesitan una base vacía y desechable) |
 
 ## Entrar con Google
 
-1. En https://console.cloud.google.com crea un proyecto y abre **Google Auth Platform**. Público: *Externo*.
-2. En **Clientes** crea uno de tipo *Aplicación web* con este URI de redireccionamiento (tu dirección más la ruta):
-   `https://equipo.red.ts.net:10000/api/auth/google/respuesta`
-3. En el servidor, agrega al `.env` las líneas `GOOGLE_CLIENTE_ID=` y `GOOGLE_CLIENTE_SECRETO=` con sus valores.
-4. `pm2 restart aniversario-api`. El botón aparece solo.
+Usa el botón oficial, que solo necesita el **ID de cliente web** (es público; no hay secreto).
+
+1. En https://console.cloud.google.com/auth/clients abre tu cliente de tipo *Aplicación web*.
+2. En **Orígenes autorizados de JavaScript** agrega la dirección de la página, sin nada después del puerto: `https://equipo.red.ts.net:10000`
+3. En el servidor: `npm run google:id -- EL_ID` y `pm2 restart aniversario-api`. El botón aparece solo.
 
 ## Almacén
 
@@ -83,7 +84,7 @@ Los poemas y la carta están en `almacen/textos/`; al guardar un cambio se ve al
 | `GET /api/salud` | todos |
 | `POST /api/auth/registro` · `nombre, correo, clave, codigo` | con invitación |
 | `POST /api/auth/entrar` · `correo, clave` | todos |
-| `GET /api/auth/opciones`, `GET /api/auth/google` | todos |
+| `GET /api/auth/google`, `POST /api/auth/google` · `credencial` | todos |
 | `GET /api/auth/yo`, `POST /api/auth/salir` | con sesión |
 | `POST /api/cofre/abrir` · `clave`, `POST /api/cofre/cerrar` | con sesión |
 | `GET /api/archivos/audios/:nombre` | con sesión |

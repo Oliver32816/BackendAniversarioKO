@@ -1,7 +1,6 @@
 // Necesita un PostgreSQL vacío de pruebas. Variables: DB_HOST, DB_PUERTO, DB_NOMBRE, DB_DUENIO_USUARIO, DB_DUENIO_CLAVE
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
-import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, symlinkSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { tmpdir } from 'node:os';
@@ -175,61 +174,51 @@ test('la API no entrega páginas', async () => {
 });
 
 /** Google de mentira: firma igual que el verdadero, para probar también la comprobación. */
+const CLIENTE = '123-abc.apps.googleusercontent.com';
 async function conGoogle(tarea) {
   const buena = await generateKeyPair('RS256'), mala = await generateKeyPair('RS256');
-  const jwk = { ...(await exportJWK(buena.publicKey)), kid: 'k1', alg: 'RS256' };
-  let persona = {}, firma = buena, ultima;
-  const falso = createServer((q, s) => {
-    if (q.url === '/llaves') { s.setHeader('Content-Type', 'application/json'); return s.end(JSON.stringify({ keys: [jwk] })); }
-    let c = ''; q.on('data', (x) => { c += x; }).on('end', async () => {
-      ultima = new URLSearchParams(c);
-      const { nonce, aud = 'cliente', iss = 'https://accounts.google.com', exp = '5m', ...datos } = persona;
-      s.setHeader('Content-Type', 'application/json');
-      s.end(JSON.stringify({ id_token: await new SignJWT({ nonce, ...datos }).setProtectedHeader({ alg: 'RS256', kid: 'k1' }).setIssuer(iss).setAudience(aud).setIssuedAt().setExpirationTime(exp).sign(firma.privateKey) }));
-    });
-  }).listen(0); await new Promise((ok) => falso.once('listening', ok));
-  const base = `http://127.0.0.1:${falso.address().port}`, conf = { ...config, GOOGLE_CLIENTE_ID: 'cliente', GOOGLE_CLIENTE_SECRETO: 'secreto' };
-  const s = crearApp({ config: conf, db, google: crearGoogle(conf, { permiso: `${base}/permiso`, canje: `${base}/canje`, llaves: `${base}/llaves` }) }).listen(0); await new Promise((ok) => s.once('listening', ok));
-  const raiz = `http://127.0.0.1:${s.address().port}`, get = (r, cookie) => fetch(raiz + r, { redirect: 'manual', headers: { 'X-Forwarded-For': ip(), ...(cookie && { Cookie: cookie }) } });
-  const entrar = async (datos, { state, conMala, sinCookie } = {}) => {
-    const ida = await get('/api/auth/google'), destino = new URL(ida.headers.get('location')), cookie = ida.headers.get('set-cookie');
-    persona = { nonce: destino.searchParams.get('nonce'), ...datos }; firma = conMala ? mala : buena;
-    const r = await get(`/api/auth/google/respuesta?code=abc&state=${state ?? destino.searchParams.get('state')}`, sinCookie ? undefined : cookie.split(';')[0]);
-    return { a: r.headers.get('location'), cookie: r.headers.getSetCookie().find((c) => c.startsWith('sesion='))?.split(';')[0], ida: cookie, destino, crudas: r.headers.getSetCookie(), canje: ultima };
+  const llaves = createServer(async (_q, s) => { s.setHeader('Content-Type', 'application/json'); s.end(JSON.stringify({ keys: [{ ...(await exportJWK(buena.publicKey)), kid: 'k1', alg: 'RS256' }] })); }).listen(0);
+  await new Promise((ok) => llaves.once('listening', ok));
+  const conf = leerConfig({ ...env, GOOGLE_CLIENTE_ID: CLIENTE });
+  const s = crearApp({ config: conf, db, google: crearGoogle(conf, `http://127.0.0.1:${llaves.address().port}`) }).listen(0); await new Promise((ok) => s.once('listening', ok));
+  const antes = url; url = `http://127.0.0.1:${s.address().port}`; const avisos = console.warn; console.warn = () => {};
+  const preparar = async () => { const r = await pedir('/api/auth/google'); assert.equal(r.json.cliente, CLIENTE); return { nonce: r.json.nonce, cookie: r.cookie, cab: r.cab }; };
+  const entrar = async (persona, { conMala, cookie, origen } = {}) => {
+    const p = await preparar(), { nonce = p.nonce, aud = CLIENTE, iss = 'https://accounts.google.com', exp = '5m', ...datos } = persona;
+    const credencial = await new SignJWT({ nonce, ...datos }).setProtectedHeader({ alg: 'RS256', kid: 'k1' }).setIssuer(iss).setAudience(aud).setIssuedAt().setExpirationTime(exp).sign((conMala ? mala : buena).privateKey);
+    const r = await pedir('/api/auth/google', { cuerpo: { credencial }, cookie: cookie === undefined ? p.cookie : cookie, origen });
+    return { ...r, codigo: r.json.error?.codigo };
   };
-  const errores = console.error; console.error = () => {};
-  try { await tarea(entrar, get); } finally { console.error = errores; for (const x of [s, falso]) { x.closeAllConnections(); x.close(); } }
+  try { await tarea(entrar, preparar); } finally { url = antes; console.warn = avisos; for (const x of [s, llaves]) { x.closeAllConnections(); x.close(); } }
 }
 const gmail = (n) => ({ sub: `g-${n}`, email: `${n}@gmail.com`, email_verified: true, given_name: 'Karlita' });
+const cuantos = async () => (await duenio.query('SELECT count(*)::int AS n FROM usuarios')).rows[0].n;
 
-test('Google: entra con invitación o cuenta, y nadie más', () => conGoogle(async (entrar) => {
-  assert.equal((await entrar(gmail('extra'))).a, '/entrar?aviso=google-sin-invitacion');
-  assert.equal((await duenio.query('SELECT count(*)::int AS n FROM usuarios')).rows[0].n, 0);
+test('Google: entra con invitación o cuenta, y nadie más', () => conGoogle(async (entrar, preparar) => {
+  assert.match((await preparar()).cab.get('set-cookie'), /HttpOnly.*SameSite=Strict/i);
+  assert.equal((await entrar(gmail('extra'))).codigo, 'SIN_INVITACION'); assert.equal(await cuantos(), 0);
   invitar('kar@gmail.com');
-  const r = await entrar(gmail('kar'));
-  assert.equal(r.a, '/'); assert.match(r.ida, /HttpOnly.*SameSite=Lax/i); assert.match(r.crudas.join(), /sesion=.*SameSite=Strict/i);
-  assert.equal(r.destino.searchParams.get('code_challenge'), createHash('sha256').update(r.canje.get('code_verifier')).digest('base64url'), 'PKCE');
-  assert.deepEqual((await pedir('/api/auth/yo', { cookie: r.cookie })).json.usuario, { nombre: 'Karlita', correo: 'kar@gmail.com', rol: 'usuario' });
-  assert.equal((await entrar(gmail('kar'))).a, '/', 'vuelve a entrar'); assert.equal((await duenio.query('SELECT count(*)::int AS n FROM usuarios')).rows[0].n, 1);
+  const r = await entrar(gmail('kar')); assert.deepEqual(r.json.usuario, { nombre: 'Karlita', correo: 'kar@gmail.com', rol: 'usuario' });
+  assert.deepEqual((await pedir('/api/auth/yo', { cookie: r.cookie })).json.usuario, r.json.usuario);
+  assert.equal((await entrar(gmail('kar'))).estado, 200, 'vuelve a entrar'); assert.equal(await cuantos(), 1);
   assert.equal((await pedir('/api/auth/entrar', { cuerpo: { correo: 'kar@gmail.com', clave: 'cualquiera1' } })).estado, 401, 'sin contraseña no se entra por contraseña');
-  await crear('oli@gmail.com', true); const o = await entrar(gmail('oli')); assert.equal((await pedir('/api/auth/yo', { cookie: o.cookie })).json.usuario.rol, 'admin', 'enlaza la cuenta que ya existía');
-  assert.equal((await entrar({ ...gmail('oli'), sub: 'otro-id' })).a, '/entrar?aviso=google-sin-invitacion', 'otra cuenta no puede quedarse con el correo');
-  invitar('vieja@gmail.com'); await duenio.query("UPDATE invitaciones SET expira_en = now() - interval '1 second' WHERE usada_en IS NULL"); assert.equal((await entrar(gmail('vieja'))).a, '/entrar?aviso=google-sin-invitacion');
+  await crear('oli@gmail.com', true); assert.equal((await entrar(gmail('oli'))).json.usuario.rol, 'admin', 'enlaza la cuenta que ya existía');
+  assert.equal((await entrar({ ...gmail('oli'), sub: 'otro-id' })).codigo, 'SIN_INVITACION', 'otra cuenta no puede quedarse con el correo');
+  invitar('vieja@gmail.com'); await duenio.query("UPDATE invitaciones SET expira_en = now() - interval '1 second' WHERE usada_en IS NULL"); assert.equal((await entrar(gmail('vieja'))).codigo, 'SIN_INVITACION');
   const { rows } = await duenio.query("SELECT correo FROM accesos WHERE resultado = 'fallo' AND correo LIKE 'e%'"); assert.deepEqual(rows, [{ correo: 'e***@gmail.com' }]);
 }));
 
-test('Google: rechaza respuestas falsas', () => conGoogle(async (entrar, get) => {
-  invitar('kar@gmail.com'); invitar('kar@otro.mx'); const k = gmail('kar');
-  assert.equal((await entrar(k, { state: 'inventado' })).a, '/entrar?aviso=google-vencido'); assert.equal((await entrar(k, { sinCookie: true })).a, '/entrar?aviso=google-vencido');
-  for (const [d, o] of [[k, { conMala: true }], [{ ...k, aud: 'otra-pagina' }], [{ ...k, iss: 'https://malo.mx' }], [{ ...k, nonce: 'viejo' }], [{ ...k, exp: '-1h' }]]) assert.equal((await entrar(d, o)).a, '/entrar?aviso=google-fallo');
-  for (const d of [{ ...k, email_verified: false }, { ...k, email: 'kar@otro.mx' }]) assert.equal((await entrar(d)).a, '/entrar?aviso=google-sin-invitacion', 'correo que Google no administra');
-  assert.equal((await entrar({ ...k, email: 'kar@otro.mx', hd: 'otro.mx' })).a, '/', 'correo de escuela o empresa');
-  assert.equal((await get('/api/auth/google/respuesta?error=access_denied')).headers.get('location'), '/entrar?aviso=google-vencido');
-  assert.equal((await duenio.query('SELECT count(*)::int AS n FROM usuarios')).rows[0].n, 1);
+test('Google: rechaza credenciales falsas o robadas', () => conGoogle(async (entrar, preparar) => {
+  invitar('kar@gmail.com'); invitar('kar@otro.mx'); const k = gmail('kar'), ajena = (await preparar()).cookie;
+  for (const [d, o] of [[k, { conMala: true }], [{ ...k, aud: 'otra-pagina' }], [{ ...k, iss: 'https://malo.mx' }], [{ ...k, nonce: 'viejo' }], [{ ...k, exp: '-1h' }], [k, { cookie: '' }], [k, { cookie: ajena }]]) assert.equal((await entrar(d, o)).codigo, 'GOOGLE_NO_VALIDO');
+  assert.equal((await entrar(k, { origen: 'https://malo.mx' })).estado, 403);
+  for (const d of [{ ...k, email_verified: false }, { ...k, email: 'kar@otro.mx' }]) assert.equal((await entrar(d)).codigo, 'SIN_INVITACION', 'correo que Google no administra');
+  assert.equal((await entrar({ ...k, email: 'kar@otro.mx', hd: 'otro.mx' })).estado, 200, 'correo de escuela o empresa'); assert.equal(await cuantos(), 1);
+  const red = ip(), muchos = await Promise.all(Array.from({ length: 33 }, () => pedir('/api/auth/google', { cuerpo: { credencial: 'x'.repeat(40) }, red }))); assert.equal(muchos.filter((x) => x.estado === 429).length, 3);
   await assert.rejects(db.app.query("UPDATE usuarios SET rol = 'admin'"), /permission denied/);
 }));
 
 test('Google apagado: la API arranca igual', async () => {
-  assert.deepEqual((await pedir('/api/auth/opciones')).json, { google: false });
-  assert.throws(() => leerConfig({ ...env, GOOGLE_CLIENTE_ID: 'solo-uno' }), /GOOGLE_CLIENTE_SECRETO/);
+  assert.deepEqual((await pedir('/api/auth/google')).json, { cliente: null }); assert.equal((await pedir('/api/auth/google', { cuerpo: { credencial: 'x'.repeat(40) } })).estado, 404);
+  assert.throws(() => leerConfig({ ...env, GOOGLE_CLIENTE_ID: 'cualquier-cosa' }), /googleusercontent/);
 });

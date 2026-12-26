@@ -16,6 +16,7 @@
     "bd:respaldar": "node scripts/respaldar.js",
     "usuarios:invitar": "node --env-file=.env --env-file=.env.admin scripts/invitar.js",
     "usuarios:clave": "node --env-file=.env --env-file=.env.admin scripts/cambiar-clave.js",
+    "google:id": "node scripts/google-id.js",
     "test": "node --test --test-concurrency=1 pruebas/*.test.js"
   },
   "dependencies": {

@@ -1,4 +1,4 @@
-import { createHash, createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import argon2 from 'argon2';
 
 // Argon2id con los parámetros mínimos que recomienda OWASP
@@ -12,9 +12,6 @@ export async function verificarClave(huella, clave) {
   const coincide = await argon2.verify(huella ?? HUELLA_FALSA, clave);
   return huella ? coincide : false;
 }
-
-/** Resumen SHA-256 que Google compara con el valor original (PKCE). */
-export const retoPkce = (valor) => createHash('sha256').update(valor).digest('base64url');
 
 export const nuevoToken = () => randomBytes(32).toString('base64url');
 
