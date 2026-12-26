@@ -24,21 +24,22 @@ export function crearGoogleController({ config, db, sesiones, freno, google, ano
     res.json({ cliente: google.cliente, nonce: nonceDe(marca) });
   }
 
-  /** Busca la cuenta, la enlaza la primera vez, o la crea si ese correo tiene una invitación vigente. */
+  /** Busca la cuenta, la enlaza la primera vez, o la crea. Devuelve null si el correo ya es de otra cuenta. */
   const cuentaDe = (persona) => db.transaccion(async (t) => {
-    const { rows: [conocida] } = await t.query('SELECT id, nombre, correo, rol FROM usuarios WHERE google_id = $1', [persona.id]);
+    const campos = 'id, nombre, correo, rol';
+    const { rows: [conocida] } = await t.query(`SELECT ${campos} FROM usuarios WHERE google_id = $1`, [persona.id]);
     if (conocida) return conocida;
+
+    const nombre = nombreLimpio(persona.nombre);
+    const { rows: [nueva] } = await t.query(
+      `INSERT INTO usuarios (nombre, correo, google_id, correo_verificado) VALUES ($1, $2, $3, $4) ON CONFLICT DO NOTHING RETURNING ${campos}`,
+      [nombre, persona.correo, persona.id, persona.confiable]);
+    if (nueva) return nueva;
     if (!persona.confiable) return null;
 
-    const { rows: [mismaDireccion] } = await t.query('SELECT id FROM usuarios WHERE correo = $1', [persona.correo]);
-    if (mismaDireccion) {
-      const { rows: [enlazada] } = await t.query('UPDATE usuarios SET google_id = $1 WHERE id = $2 AND google_id IS NULL RETURNING id, nombre, correo, rol', [persona.id, mismaDireccion.id]);
-      return enlazada ?? null;
-    }
-    const { rows: [invitacion] } = await t.query('UPDATE invitaciones SET usada_en = now() WHERE correo = $1 AND usada_en IS NULL AND expira_en > now() RETURNING rol', [persona.correo]);
-    if (!invitacion) return null;
-    const { rows: [nueva] } = await t.query('INSERT INTO usuarios (nombre, correo, google_id, rol) VALUES ($1, $2, $3, $4) RETURNING id, nombre, correo, rol', [nombreLimpio(persona.nombre), persona.correo, persona.id, invitacion.rol]);
-    return nueva;
+    const { rows: [enlazada] } = await t.query('SELECT id, enlazar_google(id, $2, $3) AS lista FROM usuarios WHERE correo = $1', [persona.correo, persona.id, nombre]);
+    if (!enlazada?.lista) return null;
+    return (await t.query(`SELECT ${campos} FROM usuarios WHERE id = $1`, [enlazada.id])).rows[0];
   });
 
   async function entrar(req, res) {
@@ -59,7 +60,7 @@ export function crearGoogleController({ config, db, sesiones, freno, google, ano
     const cuenta = await cuentaDe(persona);
     if (!cuenta) {
       await anotar(req, 'fallo', persona.correo);
-      throw new ErrorHttp(403, 'SIN_INVITACION', 'Ese correo de Google todavía no tiene invitación. Pídesela al capitán.');
+      throw new ErrorHttp(409, 'CORREO_EN_USO', 'Ese correo ya tiene otra cuenta. Entra con su contraseña.');
     }
     await sesiones.abrir(req, res, cuenta.id);
     poner(res, '', 0);

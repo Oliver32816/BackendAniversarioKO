@@ -1,7 +1,9 @@
 import { validar } from '../middleware/proteccion.js';
-import { FiltroAccesos } from '../schemas/admin.schema.js';
+import { enTailscale } from '../middleware/tailscale.js';
+import { CambioRol, EdicionUsuario, FiltroAccesos, IdUsuario } from '../schemas/admin.schema.js';
+import { ErrorHttp } from '../utils/ErrorHttp.js';
 
-/** Bitácora: consulta con una conexión que no puede modificar nada. */
+/** Bitácora y cuentas. Las consultas usan una conexión que no puede modificar nada. */
 export function crearAdminController({ db }) {
   async function accesos(req, res) {
     const f = validar(FiltroAccesos, req.query);
@@ -21,5 +23,32 @@ export function crearAdminController({ db }) {
     res.json({ dias: 30, ...s });
   }
 
-  return { accesos, resumen };
+  async function usuarios(req, res) {
+    const { rows } = await db.lectura.query(
+      `SELECT id::text, nombre, correo, rol, con_clave AS "conClave", con_google AS "conGoogle", creado_en AS "creadoEn", ultima_entrada AS "ultimaEntrada"
+       FROM vista_usuarios ORDER BY ultima_entrada DESC NULLS LAST, id DESC LIMIT 500`);
+    const superusuario = req.usuario.rol === 'superusuario';
+    res.json({ usuarios: rows, yo: String(req.usuario.id), superusuario, gestiona: superusuario && enTailscale(req) });
+  }
+
+  /** La base vuelve a comprobar el rol; si no devuelve la cuenta, no se cambió nada. */
+  async function gestionar(req, res, funcion, ...datos) {
+    const { id } = validar(IdUsuario, req.params);
+    const marcas = ['$1', '$2', ...datos.map((_, i) => `$${i + 3}`)].join(', ');
+    let fila;
+    try {
+      ({ rows: [fila] } = await db.app.query(`SELECT ${funcion}(${marcas}) AS id`, [req.usuario.id, id, ...datos]));
+    } catch (e) {
+      if (e.code === '23505') throw new ErrorHttp(409, 'CORREO_EN_USO', 'Ese correo ya lo usa otra cuenta.', { campos: { correo: 'Ya está registrado.' } });
+      throw e;
+    }
+    if (!fila.id) throw new ErrorHttp(409, 'CUENTA_PROTEGIDA', 'Esa cuenta ya no existe o no se puede cambiar.');
+    res.status(204).end();
+  }
+
+  const editar = (req, res) => { const d = validar(EdicionUsuario, req.body); return gestionar(req, res, 'editar_usuario', d.nombre, d.correo); };
+  const cambiarRol = (req, res) => gestionar(req, res, 'cambiar_rol', validar(CambioRol, req.body).rol);
+  const eliminar = (req, res) => gestionar(req, res, 'eliminar_usuario');
+
+  return { accesos, resumen, usuarios, editar, cambiarRol, eliminar };
 }

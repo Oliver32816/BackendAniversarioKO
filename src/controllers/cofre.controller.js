@@ -4,13 +4,15 @@ import { ClaveCofre } from '../schemas/cofre.schema.js';
 import { demasiados } from '../services/frenoIntentos.js';
 import { ErrorHttp } from '../utils/ErrorHttp.js';
 import { iguales } from '../utils/cifrado.js';
-import { describirCliente } from '../utils/cliente.js';
+import { describirCliente, redParaContar } from '../utils/cliente.js';
 
 export function crearCofreController({ db, config, freno }) {
   async function abrir(req, res) {
     const { clave } = validar(ClaveCofre, req.body);
     const f = await freno.contar('cofre', req.usuario.id, REGLAS.cofrePorUsuario);
-    if (!f.permitido) throw demasiados(f.espera);
+    // También por red: crear varias cuentas no da más intentos
+    const r = await freno.contar('cofre-red', redParaContar(req.ip), REGLAS.cofrePorRed);
+    if (!f.permitido || !r.permitido) throw demasiados(Math.max(f.permitido ? 0 : f.espera, r.permitido ? 0 : r.espera));
     if (!iguales(config.SECRETO_HMAC, clave, config.CLAVE_COFRE)) throw new ErrorHttp(400, 'CLAVE_INCORRECTA', '¡Rayos! Esa no es la fecha.');
 
     await freno.olvidar('cofre', req.usuario.id);

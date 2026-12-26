@@ -26,4 +26,3 @@ export function nuevoCodigo(largo = 16) {
   while (c.length < largo) for (const b of randomBytes(largo)) if (b < 240 && c.length < largo) c += LETRAS[b % 30];
   return c.match(/.{4}/g).join('-');
 }
-export const normalizarCodigo = (c) => c.toUpperCase().replace(/[^A-Z0-9]/g, '');

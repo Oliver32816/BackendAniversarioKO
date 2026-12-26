@@ -13,9 +13,3 @@ export const validar = (esquema, valor) => {
   const campos = Object.fromEntries(r.error.issues.map((i) => [i.path.join('.') || 'datos', i.message]));
   throw new ErrorHttp(400, 'DATOS_INVALIDOS', 'Revisa los datos marcados.', { campos });
 };
-
-/** El panel del administrador consulta, nunca modifica. */
-export function soloLectura(req, _res, next) {
-  if (!['GET', 'HEAD'].includes(req.method)) throw new ErrorHttp(405, 'SOLO_LECTURA', 'Este panel es de solo lectura.');
-  next();
-}

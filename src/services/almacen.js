@@ -1,7 +1,7 @@
 import { readdir, readFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
-const TIPOS = { fotos: /\.(jpe?g|png|webp|avif)$/i, pdf: /\.pdf$/i, audios: /\.(mp3|m4a|ogg)$/i };
+const TIPOS = { fotos: /\.(jpe?g|png|webp|avif)$/i, pdf: /\.pdf$/i, audios: /\.(mp3|m4a|ogg)$/i, musica: /\.(mp3|m4a|ogg)$/i };
 const texto = (v, max) => (typeof v === 'string' ? v.slice(0, max) : undefined);
 
 export function crearAlmacen(carpeta) {

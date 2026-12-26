@@ -42,7 +42,7 @@ export function crearSesiones(db, config) {
 
 /** El rol se lee de la base en cada petición; cambiarlo en el navegador no sirve de nada. */
 export function exigirAdmin(req, _res, next) {
-  if (req.usuario.rol !== 'admin') throw new ErrorHttp(403, 'SIN_PERMISO', 'Esta sección es solo para el administrador.');
+  if (!['admin', 'superusuario'].includes(req.usuario.rol)) throw new ErrorHttp(403, 'SIN_PERMISO', 'Esta sección es solo para quien administra.');
   next();
 }
 

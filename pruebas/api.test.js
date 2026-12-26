@@ -16,31 +16,35 @@ import { redParaContar } from '../src/utils/cliente.js';
 
 const S = (c) => c.repeat(40), ORIGEN = 'http://localhost:5173';
 const carpeta = mkdtempSync(join(tmpdir(), 'ani-'));
-for (const t of ['fotos', 'pdf', 'audios', 'textos']) mkdirSync(join(carpeta, t));
+for (const t of ['fotos', 'pdf', 'audios', 'textos', 'musica']) mkdirSync(join(carpeta, t));
 writeFileSync(join(carpeta, 'fotos', 'a b.jpg'), 'foto'); writeFileSync(join(carpeta, 'fotos', '.oculta.jpg'), 'x'); writeFileSync(join(carpeta, 'secreto.txt'), 'no');
 writeFileSync(join(carpeta, 'audios', 'saludo.mp3'), 'voz'); writeFileSync(join(carpeta, 'textos', 'historia.json'), '{"portada":"hola"}');
+writeFileSync(join(carpeta, 'musica', 'fondo.mp3'), 'cancion');
 symlinkSync('/etc/passwd', join(carpeta, 'fotos', 'enlace.jpg'));
 const env = { ...process.env, DB_APP_CLAVE: S('a'), DB_LECTURA_CLAVE: S('b'), SECRETO_HMAC: S('c'), CLAVE_COFRE: '123456', ORIGENES_PERMITIDOS: ORIGEN, COOKIE_SEGURA: 'false', PROXIES_CONFIABLES: '1', CARPETA_ALMACEN: carpeta };
 const cli = (archivo, ...args) => execFileSync('node', [`scripts/${archivo}.js`, ...args], { env, encoding: 'utf8' });
-const invitar = (...a) => cli('invitar', ...a).match(/Código: (\S+)/)[1];
 const config = leerConfig(env);
 let db, servidor, url, duenio, n = 0;
 const ip = () => `198.51.${Math.floor(++n / 250)}.${(n % 250) + 1}`;
 
-async function pedir(ruta, { cuerpo, cookie, red = ip(), metodo = cuerpo ? 'POST' : 'GET', origen = ORIGEN, ua = 'Mozilla/5.0 (Linux; Android 15) Chrome/130 Mobile' } = {}) {
-  const r = await fetch(url + ruta, { method: metodo, headers: { ...(origen && { Origin: origen }), 'X-Forwarded-For': red, 'User-Agent': ua, ...(cuerpo && { 'Content-Type': 'application/json' }), ...(cookie && { Cookie: cookie }) }, body: cuerpo && JSON.stringify(cuerpo) });
+async function pedir(ruta, { cuerpo, cookie, red = ip(), metodo = cuerpo ? 'POST' : 'GET', origen = ORIGEN, extra, ua = 'Mozilla/5.0 (Linux; Android 15) Chrome/130 Mobile' } = {}) {
+  const r = await fetch(url + ruta, { method: metodo, headers: { ...(origen && { Origin: origen }), 'X-Forwarded-For': red, 'User-Agent': ua, ...extra, ...(cuerpo && { 'Content-Type': 'application/json' }), ...(cookie && { Cookie: cookie }) }, body: cuerpo && JSON.stringify(cuerpo) });
   const texto = await r.text(); let json; try { json = JSON.parse(texto); } catch { json = texto; }
   return { estado: r.status, json, cab: r.headers, cookie: r.headers.get('set-cookie')?.split(';')[0] };
 }
 const CLAVE = 'barco verde 27 olas';
-const crear = async (correo, admin) => (await pedir('/api/auth/registro', { cuerpo: { nombre: 'Ana Prueba', correo, clave: CLAVE, codigo: invitar(correo, ...(admin ? ['--admin'] : [])) } })).cookie;
+const crear = async (correo, rol) => {
+  const { cookie } = await pedir('/api/auth/registro', { cuerpo: { nombre: 'Ana Prueba', correo, clave: CLAVE } });
+  if (rol) await duenio.query('UPDATE usuarios SET rol = $1 WHERE correo = $2', [rol, correo]);
+  return cookie;
+};
 
 before(async () => {
   cli('migrar'); cli('migrar'); // repetirla no debe romper nada
   duenio = new pg.Client({ host: env.DB_HOST, port: env.DB_PUERTO, database: env.DB_NOMBRE, user: env.DB_DUENIO_USUARIO, password: env.DB_DUENIO_CLAVE }); await duenio.connect();
   db = crearDb(config); servidor = crearApp({ config, db }).listen(0); await new Promise((ok) => servidor.once('listening', ok)); url = `http://127.0.0.1:${servidor.address().port}`;
 });
-beforeEach(() => duenio.query('TRUNCATE usuarios, invitaciones, sesiones, accesos, visitas, intentos RESTART IDENTITY CASCADE'));
+beforeEach(() => duenio.query('TRUNCATE usuarios, sesiones, accesos, visitas, intentos RESTART IDENTITY CASCADE'));
 after(async () => { servidor.closeAllConnections(); servidor.close(); await db.cerrar(); await duenio.end(); });
 
 test('sin sesión no se ve nada privado', async () => {
@@ -49,21 +53,21 @@ test('sin sesión no se ve nada privado', async () => {
 });
 
 test('recorrido completo: registro, cofre, contenido, visitas y salir', async () => {
-  const codigo = invitar('ana@prueba.mx');
-  const datos = { nombre: 'Ana Núñez', correo: ' ANA@prueba.mx ', clave: CLAVE, codigo: codigo.toLowerCase() };
+  const datos = { nombre: 'Ana Núñez', correo: ' ANA@prueba.mx ', clave: CLAVE };
   const reg = await pedir('/api/auth/registro', { cuerpo: datos });
   assert.equal(reg.estado, 201); assert.deepEqual(reg.json.usuario, { nombre: 'Ana Núñez', correo: 'ana@prueba.mx', rol: 'usuario' });
   assert.match(reg.cab.get('set-cookie'), /HttpOnly.*SameSite=Strict/i);
-  assert.equal((await pedir('/api/auth/registro', { cuerpo: { ...datos, correo: 'ana@prueba.mx' } })).estado, 400, 'código usado');
+  assert.equal((await pedir('/api/auth/registro', { cuerpo: { ...datos, correo: 'ana@prueba.mx' } })).json.error.codigo, 'CORREO_EN_USO');
   const { cookie } = reg;
   assert.equal((await pedir('/api/contenido', { cookie })).json.error.codigo, 'COFRE_CERRADO');
   assert.equal((await pedir('/api/archivos/fotos/a%20b.jpg', { cookie })).json.error.codigo, 'COFRE_CERRADO');
   assert.equal((await pedir('/api/archivos/audios/saludo.mp3', { cookie })).estado, 200, 'el capitán habla desde el candado');
   assert.equal((await pedir('/api/archivos/audios/saludo.mp3')).estado, 401);
-  assert.equal((await pedir('/api/archivos/textos/historia.json', { cookie })).estado, 403);
+  for (const x of ['textos/historia.json', 'musica/fondo.mp3']) assert.equal((await pedir(`/api/archivos/${x}`, { cookie })).estado, 403);
   assert.equal((await pedir('/api/cofre/abrir', { cookie, cuerpo: { clave: '000000' } })).json.error.codigo, 'CLAVE_INCORRECTA');
   await Promise.all(Array.from({ length: 5 }, () => pedir('/api/cofre/abrir', { cookie, cuerpo: { clave: '123456' } })));
   const c = await pedir('/api/contenido', { cookie });
+  assert.equal(c.json.musica, '/api/archivos/musica/fondo.mp3'); assert.equal((await pedir(c.json.musica, { cookie })).estado, 200);
   assert.deepEqual(c.json.historia, { portada: 'hola' }); assert.equal(c.json.carta, null, 'un texto que falta no rompe la página');
   assert.equal((await pedir('/api/archivos/textos/historia.json', { cookie })).estado, 404);
   assert.equal(c.json.visitas, 1, 'varias aperturas seguidas son una visita');
@@ -77,16 +81,15 @@ test('recorrido completo: registro, cofre, contenido, visitas y salir', async ()
   assert.equal((await pedir('/api/auth/yo', { cookie })).estado, 401, 'la sesión se borra en el servidor');
 });
 
-test('registro: exige invitación del mismo correo y contraseña fuerte', async () => {
-  const codigo = invitar('ana@prueba.mx'), base = { nombre: 'Ana', correo: 'ana@prueba.mx', clave: CLAVE, codigo };
-  assert.equal((await pedir('/api/auth/registro', { cuerpo: { ...base, correo: 'otra@prueba.mx' } })).json.error.codigo, 'INVITACION_INVALIDA');
+test('registro: abierto, con contraseña fuerte y siempre como usuario', async () => {
+  const base = { nombre: 'Ana', correo: 'ana@prueba.mx', clave: CLAVE };
   for (const clave of ['corta', 'aaaaaaaaaaaa', 'ana12345678']) assert.ok((await pedir('/api/auth/registro', { cuerpo: { ...base, clave } })).json.error.campos.clave, clave);
   assert.equal((await pedir('/api/auth/registro', { cuerpo: { ...base, rol: 'admin' } })).estado, 400, 'no se puede pedir el rol');
   assert.equal((await pedir('/api/auth/registro', { cuerpo: { ...base, nombre: '<script>' } })).estado, 400);
   const juntos = await Promise.all(Array.from({ length: 4 }, () => pedir('/api/auth/registro', { cuerpo: base })));
-  assert.deepEqual(juntos.map((r) => r.estado).sort(), [201, 400, 400, 400], 'un código, una cuenta');
-  await duenio.query('DELETE FROM usuarios'); const c2 = invitar('b@prueba.mx'); await duenio.query("UPDATE invitaciones SET expira_en = now() - interval '1 second'");
-  assert.equal((await pedir('/api/auth/registro', { cuerpo: { ...base, correo: 'b@prueba.mx', codigo: c2 } })).estado, 400, 'vencida');
+  assert.deepEqual(juntos.map((r) => r.estado).sort(), [201, 409, 409, 409], 'un correo, una cuenta');
+  await assert.rejects(db.app.query("INSERT INTO usuarios (nombre, correo, clave_hash, rol) VALUES ('X', 'x@x.mx', '$argon2id$x', 'admin')"), /permission denied/, 'ni la aplicación puede elegir el rol');
+  const red = ip(), muchos = []; for (let i = 0; i < 12; i++) muchos.push((await pedir('/api/auth/registro', { red, cuerpo: { ...base, correo: `n${i}@prueba.mx` } })).estado); assert.equal(muchos.filter((x) => x === 429).length, 2);
 });
 
 test('contraseñas, sesiones y códigos nunca se guardan legibles', async () => {
@@ -97,7 +100,7 @@ test('contraseñas, sesiones y códigos nunca se guardan legibles', async () => 
 });
 
 test('inyección SQL: se rechaza o se trata como texto', async () => {
-  const cookie = await crear('ana@prueba.mx', true);
+  const cookie = await crear('ana@prueba.mx', 'admin');
   for (const x of ["' OR '1'='1", "ana@prueba.mx' --", "'; DROP TABLE usuarios; --", "x'/**/UNION/**/SELECT/**/1@prueba.mx"]) {
     assert.notEqual((await pedir('/api/auth/entrar', { cuerpo: { correo: x, clave: 'algo' } })).estado, 200);
     assert.equal((await pedir('/api/auth/entrar', { cuerpo: { correo: 'ana@prueba.mx', clave: x } })).estado, 401);
@@ -137,13 +140,13 @@ test('la clave del cofre también tiene freno', async () => {
 });
 
 test('bitácora: solo el administrador y solo lectura', async () => {
-  const ana = await crear('ana@prueba.mx'), oli = await crear('oli@prueba.mx', true);
+  const ana = await crear('ana@prueba.mx'), oli = await crear('oli@prueba.mx', 'admin');
   await pedir('/api/auth/entrar', { cuerpo: { correo: 'desconocido@prueba.mx', clave: 'mala' } });
   for (const r of ['/api/admin/accesos', '/api/admin/resumen']) assert.equal((await pedir(r, { cookie: ana })).estado, 403);
   const a = await pedir('/api/admin/accesos?limite=2', { cookie: oli }); assert.equal(a.json.accesos.length, 2);
   assert.equal(a.json.accesos[0].correo, 'd***@prueba.mx'); assert.match(a.json.accesos[0].red, /^198\.51\.\d+\.x$/); assert.equal(a.json.accesos[0].dispositivo, 'teléfono');
   const b = await pedir(`/api/admin/accesos?limite=2&antesDe=${a.json.siguiente}`, { cookie: oli }); assert.equal(b.json.accesos.length, 1); assert.equal(b.json.siguiente, null);
-  for (const metodo of ['POST', 'PUT', 'PATCH', 'DELETE']) assert.equal((await pedir('/api/admin/accesos', { cookie: oli, metodo })).estado, 405);
+  for (const metodo of ['POST', 'PUT', 'PATCH', 'DELETE']) assert.equal((await pedir('/api/admin/accesos', { cookie: oli, metodo })).estado, 404);
   const s = await pedir('/api/admin/resumen', { cookie: oli }); assert.equal(s.json.exitos, 2); assert.equal(s.json.fallos, 1);
   await duenio.query("UPDATE usuarios SET rol = 'usuario'"); assert.equal((await pedir('/api/admin/accesos', { cookie: oli })).estado, 403, 'quitar el rol surte efecto al momento');
 });
@@ -151,7 +154,7 @@ test('bitácora: solo el administrador y solo lectura', async () => {
 test('los permisos de la base respaldan lo anterior', async () => {
   await crear('ana@prueba.mx');
   for (const q of ['DELETE FROM vista_accesos', 'SELECT * FROM usuarios', 'INSERT INTO visitas (dispositivo) VALUES (1)']) await assert.rejects(db.lectura.query(q));
-  for (const q of ['DELETE FROM accesos', "UPDATE accesos SET resultado = 'fallo'", "UPDATE usuarios SET rol = 'admin'", 'DROP TABLE usuarios', "INSERT INTO invitaciones (codigo_hash, correo, rol, expira_en) VALUES ('x', 'a@b.mx', 'admin', now())"]) await assert.rejects(db.app.query(q), /permission denied|must be owner/, q);
+  for (const q of ['DELETE FROM accesos', "UPDATE accesos SET resultado = 'fallo'", "UPDATE usuarios SET rol = 'admin'", 'DROP TABLE usuarios', ]) await assert.rejects(db.app.query(q), /permission denied|must be owner/, q);
   await db.app.query('SELECT limpiar_vencidos()');
 });
 
@@ -194,26 +197,27 @@ async function conGoogle(tarea) {
 const gmail = (n) => ({ sub: `g-${n}`, email: `${n}@gmail.com`, email_verified: true, given_name: 'Karlita' });
 const cuantos = async () => (await duenio.query('SELECT count(*)::int AS n FROM usuarios')).rows[0].n;
 
-test('Google: entra con invitación o cuenta, y nadie más', () => conGoogle(async (entrar, preparar) => {
+test('Google: cualquiera entra, y nadie se queda con un correo ajeno', () => conGoogle(async (entrar, preparar) => {
   assert.match((await preparar()).cab.get('set-cookie'), /HttpOnly.*SameSite=Strict/i);
-  assert.equal((await entrar(gmail('extra'))).codigo, 'SIN_INVITACION'); assert.equal(await cuantos(), 0);
-  invitar('kar@gmail.com');
   const r = await entrar(gmail('kar')); assert.deepEqual(r.json.usuario, { nombre: 'Karlita', correo: 'kar@gmail.com', rol: 'usuario' });
   assert.deepEqual((await pedir('/api/auth/yo', { cookie: r.cookie })).json.usuario, r.json.usuario);
   assert.equal((await entrar(gmail('kar'))).estado, 200, 'vuelve a entrar'); assert.equal(await cuantos(), 1);
   assert.equal((await pedir('/api/auth/entrar', { cuerpo: { correo: 'kar@gmail.com', clave: 'cualquiera1' } })).estado, 401, 'sin contraseña no se entra por contraseña');
-  await crear('oli@gmail.com', true); assert.equal((await entrar(gmail('oli'))).json.usuario.rol, 'admin', 'enlaza la cuenta que ya existía');
-  assert.equal((await entrar({ ...gmail('oli'), sub: 'otro-id' })).codigo, 'SIN_INVITACION', 'otra cuenta no puede quedarse con el correo');
-  invitar('vieja@gmail.com'); await duenio.query("UPDATE invitaciones SET expira_en = now() - interval '1 second' WHERE usada_en IS NULL"); assert.equal((await entrar(gmail('vieja'))).codigo, 'SIN_INVITACION');
-  const { rows } = await duenio.query("SELECT correo FROM accesos WHERE resultado = 'fallo' AND correo LIKE 'e%'"); assert.deepEqual(rows, [{ correo: 'e***@gmail.com' }]);
+  assert.equal((await entrar({ ...gmail('kar'), sub: 'otro-id' })).codigo, 'CORREO_EN_USO');
+  // Alguien aparta el correo antes que su dueña: al entrar ella con Google, el otro queda fuera
+  const intruso = await crear('ana@gmail.com'); assert.equal((await entrar(gmail('ana'))).estado, 200);
+  assert.equal((await pedir('/api/auth/yo', { cookie: intruso })).estado, 401); assert.equal((await pedir('/api/auth/entrar', { cuerpo: { correo: 'ana@gmail.com', clave: CLAVE } })).estado, 401);
+  // Una cuenta ya confirmada conserva contraseña y rol
+  await crear('oli@gmail.com', 'superusuario'); await duenio.query("UPDATE usuarios SET correo_verificado = true WHERE correo = 'oli@gmail.com'");
+  assert.equal((await entrar(gmail('oli'))).json.usuario.rol, 'superusuario'); assert.equal((await pedir('/api/auth/entrar', { cuerpo: { correo: 'oli@gmail.com', clave: CLAVE } })).estado, 200);
 }));
 
 test('Google: rechaza credenciales falsas o robadas', () => conGoogle(async (entrar, preparar) => {
-  invitar('kar@gmail.com'); invitar('kar@otro.mx'); const k = gmail('kar'), ajena = (await preparar()).cookie;
+  await crear('kar@otro.mx'); await crear('kar@gmail.com'); const k = gmail('kar'), ajena = (await preparar()).cookie;
   for (const [d, o] of [[k, { conMala: true }], [{ ...k, aud: 'otra-pagina' }], [{ ...k, iss: 'https://malo.mx' }], [{ ...k, nonce: 'viejo' }], [{ ...k, exp: '-1h' }], [k, { cookie: '' }], [k, { cookie: ajena }]]) assert.equal((await entrar(d, o)).codigo, 'GOOGLE_NO_VALIDO');
   assert.equal((await entrar(k, { origen: 'https://malo.mx' })).estado, 403);
-  for (const d of [{ ...k, email_verified: false }, { ...k, email: 'kar@otro.mx' }]) assert.equal((await entrar(d)).codigo, 'SIN_INVITACION', 'correo que Google no administra');
-  assert.equal((await entrar({ ...k, email: 'kar@otro.mx', hd: 'otro.mx' })).estado, 200, 'correo de escuela o empresa'); assert.equal(await cuantos(), 1);
+  for (const d of [{ ...k, email_verified: false }, { ...k, email: 'kar@otro.mx' }]) assert.equal((await entrar(d)).codigo, 'CORREO_EN_USO', 'correo que Google no administra');
+  assert.equal((await entrar({ ...k, email: 'kar@otro.mx', hd: 'otro.mx' })).estado, 200, 'correo de escuela o empresa'); assert.equal(await cuantos(), 2);
   const red = ip(), muchos = await Promise.all(Array.from({ length: 33 }, () => pedir('/api/auth/google', { cuerpo: { credencial: 'x'.repeat(40) }, red }))); assert.equal(muchos.filter((x) => x.estado === 429).length, 3);
   await assert.rejects(db.app.query("UPDATE usuarios SET rol = 'admin'"), /permission denied/);
 }));
@@ -221,4 +225,29 @@ test('Google: rechaza credenciales falsas o robadas', () => conGoogle(async (ent
 test('Google apagado: la API arranca igual', async () => {
   assert.deepEqual((await pedir('/api/auth/google')).json, { cliente: null }); assert.equal((await pedir('/api/auth/google', { cuerpo: { credencial: 'x'.repeat(40) } })).estado, 404);
   assert.throws(() => leerConfig({ ...env, GOOGLE_CLIENTE_ID: 'cualquier-cosa' }), /googleusercontent/);
+});
+
+test('cuentas: el superusuario administra solo desde Tailscale; el admin consulta', async () => {
+  const ana = await crear('ana@prueba.mx'), adm = await crear('adm@prueba.mx', 'admin'), sup = await crear('sup@prueba.mx', 'superusuario'); await crear('sup2@prueba.mx', 'superusuario');
+  const ids = Object.fromEntries((await duenio.query('SELECT split_part(correo, $1, 1) AS n, id::text FROM usuarios', ['@'])).rows.map((x) => [x.n, x.id]));
+  const TS = { red: '100.101.2.3', extra: { 'Tailscale-User-Login': 'oli@github' } }, u = (n, r = '') => `/api/admin/usuarios/${ids[n]}${r}`;
+  const rol = (cookie, n, valor, o = TS) => pedir(u(n, '/rol'), { cookie, metodo: 'PUT', cuerpo: { rol: valor }, ...o });
+  assert.equal((await pedir('/api/admin/usuarios', { cookie: ana })).estado, 403);
+  const vista = await pedir('/api/admin/usuarios', { cookie: adm, ...TS }); assert.equal(vista.json.usuarios.length, 4); assert.equal(vista.json.gestiona, false); assert.ok(!JSON.stringify(vista.json).includes('argon2'));
+  assert.equal((await pedir('/api/admin/usuarios', { cookie: sup })).json.gestiona, false); assert.equal((await pedir('/api/admin/usuarios', { cookie: sup, ...TS })).json.gestiona, true);
+  assert.equal((await rol(adm, 'ana', 'admin')).json.error.codigo, 'SOLO_LECTURA'); assert.equal((await rol(ana, 'ana', 'admin')).json.error.codigo, 'SIN_PERMISO');
+  for (const o of [{}, { extra: TS.extra }, { red: TS.red }, { ...TS, extra: { ...TS.extra, 'Tailscale-Funnel-Request': '?1' } }, { red: `${TS.red}, 189.1.2.3`, extra: TS.extra }]) assert.equal((await rol(sup, 'ana', 'admin', o)).json.error.codigo, 'SIN_TAILSCALE');
+  assert.equal((await rol(sup, 'ana', 'admin', { ...TS, origen: 'https://malo.mx' })).json.error.codigo, 'ORIGEN_NO_PERMITIDO');
+  assert.equal((await rol(sup, 'ana', 'superusuario')).estado, 400); assert.equal((await rol(sup, 'ana', 'admin')).estado, 204);
+  assert.equal((await pedir('/api/admin/accesos', { cookie: ana })).estado, 200, 'el permiso vale al instante'); await rol(sup, 'ana', 'usuario'); assert.equal((await pedir('/api/admin/accesos', { cookie: ana })).estado, 403);
+  const editar = (n, cuerpo) => pedir(u(n), { cookie: sup, metodo: 'PATCH', cuerpo, ...TS });
+  assert.equal((await editar('ana', { nombre: 'Ana Luz', correo: 'LUZ@prueba.mx' })).estado, 204); assert.equal((await pedir('/api/auth/yo', { cookie: ana })).json.usuario.correo, 'luz@prueba.mx');
+  assert.equal((await editar('ana', { nombre: 'Ana', correo: 'adm@prueba.mx' })).json.error.codigo, 'CORREO_EN_USO'); assert.equal((await editar('ana', { nombre: '<b>', correo: 'luz@prueba.mx' })).estado, 400);
+  assert.equal((await editar('sup', { nombre: 'Oli', correo: 'sup@prueba.mx' })).estado, 204, 'puede editar sus datos');
+  const borrar = (n) => pedir(u(n), { cookie: sup, metodo: 'DELETE', ...TS });
+  for (const n of ['sup', 'sup2']) { assert.equal((await borrar(n)).json.error.codigo, 'CUENTA_PROTEGIDA'); assert.equal((await rol(sup, n, 'usuario')).estado, 409); } assert.equal((await editar('sup2', { nombre: 'Xx', correo: 'x@x.mx' })).estado, 409);
+  assert.equal((await borrar('ana')).estado, 204); assert.equal((await pedir('/api/auth/yo', { cookie: ana })).estado, 401, 'se cierran sus sesiones'); assert.equal((await borrar('ana')).estado, 409);
+  assert.equal((await db.app.query("SELECT cambiar_rol($1, $1, 'admin') AS id", [ids.adm])).rows[0].id, null, 'la base también lo comprueba');
+  assert.equal((await pedir('/api/admin/accesos/1', { cookie: sup, metodo: 'DELETE', ...TS })).estado, 404, 'los registros no se borran'); assert.throws(() => cli('superusuario', 'nadie@prueba.mx'));
+  assert.match(cli('superusuario', 'ADM@prueba.mx'), /superusuario/);
 });

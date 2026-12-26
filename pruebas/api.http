@@ -5,12 +5,12 @@
 ### ¿Está viva?
 GET {{api}}/api/salud
 
-### Registro (primero crea la invitación)
+### Registro
 POST {{api}}/api/auth/registro
 Origin: {{origen}}
 Content-Type: application/json
 
-{ "nombre": "Oli", "correo": "tu-correo@ejemplo.com", "clave": "escribe-una-larga", "codigo": "XXXX-XXXX-XXXX-XXXX" }
+{ "nombre": "Oli", "correo": "tu-correo@ejemplo.com", "clave": "escribe-una-larga" }
 
 ### Entrar
 POST {{api}}/api/auth/entrar

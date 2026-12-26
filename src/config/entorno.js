@@ -48,4 +48,5 @@ export const REGLAS = Object.freeze({
   registroPorRed: 10,
   googlePorRed: 30,
   cofrePorUsuario: 10,
+  cofrePorRed: 30,
 });

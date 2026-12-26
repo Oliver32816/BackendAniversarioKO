@@ -14,7 +14,7 @@
     "bd:iniciar": "docker compose --env-file .env.admin up -d --wait",
     "bd:migrar": "node --env-file=.env --env-file=.env.admin scripts/migrar.js",
     "bd:respaldar": "node scripts/respaldar.js",
-    "usuarios:invitar": "node --env-file=.env --env-file=.env.admin scripts/invitar.js",
+    "usuarios:super": "node --env-file=.env --env-file=.env.admin scripts/superusuario.js",
     "usuarios:clave": "node --env-file=.env --env-file=.env.admin scripts/cambiar-clave.js",
     "google:id": "node scripts/google-id.js",
     "test": "node --test --test-concurrency=1 pruebas/*.test.js"

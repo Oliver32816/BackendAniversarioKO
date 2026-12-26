@@ -4,8 +4,8 @@ import { ErrorHttp } from '../utils/ErrorHttp.js';
 export function crearContenidoController({ db, almacen }) {
   async function listar(_req, res) {
     const enlaces = async (tipo) => (await almacen.listar(tipo)).map((n) => ({ nombre: n.replace(/\.[^.]+$/, ''), url: `/api/archivos/${tipo}/${encodeURIComponent(n)}` }));
-    const [fotos, pdf, textos, visitas] = await Promise.all([almacen.fotos(), enlaces('pdf'), almacen.textos(), db.app.query('SELECT count(*)::int AS total FROM visitas')]);
-    res.json({ desde: '2024-12-30T14:08:00-06:00', fotos, pdf, ...textos, visitas: visitas.rows[0].total });
+    const [fotos, pdf, musica, textos, visitas] = await Promise.all([almacen.fotos(), enlaces('pdf'), enlaces('musica'), almacen.textos(), db.app.query('SELECT count(*)::int AS total FROM visitas')]);
+    res.json({ desde: '2024-12-30T14:08:00-06:00', fotos, pdf, musica: musica[0]?.url ?? null, ...textos, visitas: visitas.rows[0].total });
   }
 
   async function entregar(req, res, next) {
