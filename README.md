@@ -1,6 +1,7 @@
 # AniversarioKO · Backend
 
-API privada de la página de aniversario: cuentas con invitación, cofre con clave, contenido, visitas y bitácora de accesos.
+API privada de AniversarioKO: cuentas con invitación, cofre con clave, contenido, visitas y bitácora de accesos.
+No contiene ni entrega páginas: el frontend vive en su propio repositorio y solo consume `/api`.
 Node 22.9 o superior, Express 5 y PostgreSQL 17.
 
 ## Estructura
@@ -89,3 +90,14 @@ Errores: `{ "error": { "codigo": "...", "mensaje": "..." } }`
 - La bitácora se lee con un usuario de PostgreSQL que solo puede consultar. La API agrega accesos, pero no los edita.
 - `.env.admin` guarda la clave del dueño de la base; la API nunca la carga.
 - La red se guarda incompleta (`189.203.10.x`) y los accesos se borran a los 180 días.
+
+## Relación con el frontend
+
+Son dos procesos separados. Tailscale recibe la visita y la reparte según la dirección:
+
+```
+https://equipo.red.ts.net:10000/api/*  →  backend   127.0.0.1:3100
+https://equipo.red.ts.net:10000/*      →  frontend  127.0.0.1:3200
+```
+
+Al compartir dirección, la cookie de sesión puede ser `SameSite=Strict` y no hace falta abrir CORS.

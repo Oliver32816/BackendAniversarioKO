@@ -25,7 +25,7 @@ guardar('.env', {
   DB_HOST: '127.0.0.1', DB_PUERTO: 5433, DB_NOMBRE: 'aniversario', DB_APP_CLAVE: azar(), DB_LECTURA_CLAVE: azar(),
   SECRETO_HMAC: azar(), CLAVE_COFRE: cofre,
   ORIGENES_PERMITIDOS: direccion || 'http://localhost:5173', COOKIE_SEGURA: Boolean(direccion), PROXIES_CONFIABLES: direccion ? 1 : 0,
-  CARPETA_ALMACEN: './almacen', CARPETA_WEB: direccion ? '../frontend/dist' : '',
+  CARPETA_ALMACEN: './almacen',
 });
 guardar('.env.admin', { DB_DUENIO_USUARIO: 'aniversario_duenio', DB_DUENIO_CLAVE: azar() });
 console.log('Listo: .env y .env.admin creados.');

@@ -4,7 +4,7 @@ import { z } from 'zod';
 
 // Las rutas relativas parten de la carpeta backend, sin importar desde dónde se arranque
 const raiz = fileURLToPath(new URL('../../', import.meta.url));
-const carpeta = z.string().transform((t) => (t ? resolve(raiz, t) : ''));
+const carpeta = z.string().transform((t) => resolve(raiz, t));
 
 const secreto = z.string().min(32, 'debe tener al menos 32 caracteres');
 const esquema = z.object({
@@ -22,7 +22,6 @@ const esquema = z.object({
   COOKIE_SEGURA: z.enum(['true', 'false']).default('true').transform((v) => v === 'true'),
   PROXIES_CONFIABLES: z.coerce.number().int().min(0).max(5).default(1),
   CARPETA_ALMACEN: carpeta.default(resolve(raiz, 'almacen')),
-  CARPETA_WEB: carpeta.default(''),
 });
 
 /** Lee y valida las variables de entorno. Si falta algo, la API no arranca. */

@@ -15,9 +15,8 @@ const S = (c) => c.repeat(40), ORIGEN = 'http://localhost:5173';
 const carpeta = mkdtempSync(join(tmpdir(), 'ani-'));
 for (const t of ['fotos', 'pdf', 'audios']) mkdirSync(join(carpeta, t));
 writeFileSync(join(carpeta, 'fotos', 'a b.jpg'), 'foto'); writeFileSync(join(carpeta, 'fotos', '.oculta.jpg'), 'x'); writeFileSync(join(carpeta, 'secreto.txt'), 'no');
-mkdirSync(join(carpeta, 'web', 'assets'), { recursive: true }); writeFileSync(join(carpeta, 'web', 'index.html'), '<h1>web</h1>'); writeFileSync(join(carpeta, 'web', 'assets', 'a.js'), '1');
 symlinkSync('/etc/passwd', join(carpeta, 'fotos', 'enlace.jpg'));
-const env = { ...process.env, DB_APP_CLAVE: S('a'), DB_LECTURA_CLAVE: S('b'), SECRETO_HMAC: S('c'), CLAVE_COFRE: '123456', ORIGENES_PERMITIDOS: ORIGEN, COOKIE_SEGURA: 'false', PROXIES_CONFIABLES: '1', CARPETA_ALMACEN: carpeta, CARPETA_WEB: join(carpeta, 'web') };
+const env = { ...process.env, DB_APP_CLAVE: S('a'), DB_LECTURA_CLAVE: S('b'), SECRETO_HMAC: S('c'), CLAVE_COFRE: '123456', ORIGENES_PERMITIDOS: ORIGEN, COOKIE_SEGURA: 'false', PROXIES_CONFIABLES: '1', CARPETA_ALMACEN: carpeta };
 const cli = (archivo, ...args) => execFileSync('node', [`scripts/${archivo}.js`, ...args], { env, encoding: 'utf8' });
 const invitar = (...a) => cli('invitar', ...a).match(/Código: (\S+)/)[1];
 const config = leerConfig(env);
@@ -160,9 +159,6 @@ test('cambiar la contraseña cierra las sesiones abiertas', async () => {
   assert.equal((await pedir('/api/auth/yo', { cookie })).estado, 401); assert.equal((await pedir('/api/auth/entrar', { cuerpo: { correo: 'ana@prueba.mx', clave: nueva } })).estado, 200);
 });
 
-test('entrega el frontend compilado sin exponer el almacén', async () => {
-  for (const r of ['/', '/entrar', '/bitacora']) { const p = await pedir(r); assert.equal(p.estado, 200); assert.equal(p.json, '<h1>web</h1>'); assert.match(p.cab.get('content-security-policy'), /default-src 'self'/); }
-  assert.match((await pedir('/assets/a.js')).cab.get('cache-control'), /immutable/);
-  assert.equal((await pedir('/assets/no-existe.js')).estado, 404); assert.equal((await pedir('/api/no-existe')).estado, 401);
-  for (const r of ['/almacen/fotos/a%20b.jpg', '/..%2Fsecreto.txt', '/.env']) assert.ok(!['foto', 'no'].includes((await pedir(r)).json), r);
+test('la API no entrega páginas', async () => {
+  for (const r of ['/', '/entrar', '/index.html', '/almacen/fotos/a%20b.jpg', '/.env']) { const p = await pedir(r); assert.equal(p.estado, 404, r); assert.equal(p.json.error.codigo, 'NO_ENCONTRADO'); }
 });

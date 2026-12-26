@@ -7,7 +7,6 @@ import { cabeceras, limiteGeneral } from './middleware/cabeceras.js';
 import { manejarErrores, noEncontrado } from './middleware/errores.js';
 import { mismoOrigen } from './middleware/proteccion.js';
 import { crearSesiones, exigirAdmin, exigirCofre } from './middleware/sesion.js';
-import { servirWeb } from './middleware/web.js';
 import { adminRoutes } from './routes/admin.routes.js';
 import { authRoutes } from './routes/auth.routes.js';
 import { cofreRoutes } from './routes/cofre.routes.js';
@@ -24,7 +23,7 @@ export function crearApp({ config, db }) {
   app.set('trust proxy', config.PROXIES_CONFIABLES);
   app.set('query parser', 'simple');
 
-  app.use('/api', cabeceras.api(config));
+  app.use(cabeceras(config));
   app.get('/api/salud', async (_req, res) => { await db.app.query('SELECT 1'); res.json({ estado: 'ok' }); });
   app.use('/api', limiteGeneral(), mismoOrigen(config.ORIGENES_PERMITIDOS), express.json({ limit: '10kb', strict: true }));
 
@@ -33,7 +32,6 @@ export function crearApp({ config, db }) {
   app.use('/api/cofre', sesiones.exigir, cofreRoutes(crearCofreController(piezas)));
   app.use('/api', sesiones.exigir, exigirCofre, contenidoRoutes(crearContenidoController(piezas)));
 
-  if (config.CARPETA_WEB) app.use(cabeceras.web(config), servirWeb(config.CARPETA_WEB));
   app.use(noEncontrado, manejarErrores);
   return app;
 }
