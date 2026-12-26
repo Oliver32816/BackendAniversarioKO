@@ -4,18 +4,11 @@ import { Entrada, Registro } from '../schemas/auth.schema.js';
 import { demasiados } from '../services/frenoIntentos.js';
 import { ErrorHttp } from '../utils/ErrorHttp.js';
 import { cifrarClave, huella, verificarClave } from '../utils/cifrado.js';
-import { describirCliente, ocultarCorreo, redAproximada, redParaContar } from '../utils/cliente.js';
+import { redParaContar } from '../utils/cliente.js';
 
 const publico = (u) => ({ nombre: u.nombre, correo: u.correo, rol: u.rol });
 
-export function crearAuthController({ db, config, sesiones, freno }) {
-  const anotar = (req, resultado, texto, usuarioId = null) => {
-    const c = describirCliente(req.headers['user-agent']);
-    // Un correo desconocido se guarda oculto: a veces ahí se escribe la contraseña por error
-    return db.app.query('INSERT INTO accesos (usuario_id, correo, resultado, red, dispositivo, navegador) VALUES ($1, $2, $3, $4, $5, $6)',
-      [usuarioId, usuarioId ? texto : ocultarCorreo(texto), resultado, redAproximada(req.ip), c.dispositivo, c.navegador]);
-  };
-
+export function crearAuthController({ db, config, sesiones, freno, google, anotar }) {
   async function entrar(req, res) {
     const d = validar(Entrada, req.body), red = redParaContar(req.ip), par = `${d.correo}|${red}`;
     const { rows: [u] } = await db.app.query('SELECT id, nombre, correo, rol, clave_hash FROM usuarios WHERE correo = $1', [d.correo]);
@@ -64,6 +57,9 @@ export function crearAuthController({ db, config, sesiones, freno }) {
     res.status(201).json({ usuario: publico(usuario) });
   }
 
+  /** Le dice al frontend qué formas de entrar están encendidas. */
+  const opciones = (_req, res) => res.json({ google: Boolean(google) });
+
   const yo = (req, res) => res.json({ usuario: publico(req.usuario), cofreAbierto: req.sesion.cofreAbierto });
 
   async function salir(req, res) {
@@ -71,5 +67,5 @@ export function crearAuthController({ db, config, sesiones, freno }) {
     res.status(204).end();
   }
 
-  return { entrar, registrar, yo, salir };
+  return { entrar, registrar, opciones, yo, salir };
 }

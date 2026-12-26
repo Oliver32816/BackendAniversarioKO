@@ -62,6 +62,14 @@ pm2 restart aniversario-api
 | `npm run bd:respaldar` | Copia de la base en `respaldos/` |
 | `npm test` | Pruebas (necesitan una base vacía y desechable) |
 
+## Entrar con Google
+
+1. En https://console.cloud.google.com crea un proyecto y abre **Google Auth Platform**. Público: *Externo*.
+2. En **Clientes** crea uno de tipo *Aplicación web* con este URI de redireccionamiento (tu dirección más la ruta):
+   `https://equipo.red.ts.net:10000/api/auth/google/respuesta`
+3. En el servidor, agrega al `.env` las líneas `GOOGLE_CLIENTE_ID=` y `GOOGLE_CLIENTE_SECRETO=` con sus valores.
+4. `pm2 restart aniversario-api`. El botón aparece solo.
+
 ## Almacén
 
 `almacen/` no va en git porque es personal. Se copia una vez al servidor y solo se entrega a quien inició sesión y abrió el cofre.
@@ -75,6 +83,7 @@ Los poemas y la carta están en `almacen/textos/`; al guardar un cambio se ve al
 | `GET /api/salud` | todos |
 | `POST /api/auth/registro` · `nombre, correo, clave, codigo` | con invitación |
 | `POST /api/auth/entrar` · `correo, clave` | todos |
+| `GET /api/auth/opciones`, `GET /api/auth/google` | todos |
 | `GET /api/auth/yo`, `POST /api/auth/salir` | con sesión |
 | `POST /api/cofre/abrir` · `clave`, `POST /api/cofre/cerrar` | con sesión |
 | `GET /api/archivos/audios/:nombre` | con sesión |
@@ -87,6 +96,7 @@ Errores: `{ "error": { "codigo": "...", "mensaje": "..." } }`
 
 - Contraseñas con Argon2id; sesiones y códigos guardados como huella HMAC.
 - Cookie `HttpOnly`, `Secure` y `SameSite=Strict` de 7 días.
+- Google confirma el correo, pero no abre la puerta: solo entra quien ya tiene cuenta o una invitación vigente.
 - Consultas con parámetros y validación previa de cada dato.
 - Por 15 minutos: 5 intentos por cuenta y red, 30 por red, 60 por cuenta y 10 para el cofre.
 - La bitácora se lee con un usuario de PostgreSQL que solo puede consultar. La API agrega accesos, pero no los edita.
