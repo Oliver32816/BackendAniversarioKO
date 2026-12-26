@@ -1,0 +1,13 @@
+node_modules/
+*.log
+respaldos/
+
+# Secretos
+.env
+.env.*
+!.env.example
+
+# Fotos, cartas y audios personales
+almacen/**
+!almacen/*/
+!almacen/*/.gitkeep

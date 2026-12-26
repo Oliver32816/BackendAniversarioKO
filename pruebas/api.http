@@ -1,0 +1,40 @@
+# Para la extensión "REST Client" de VS Code. Úsalo con COOKIE_SEGURA=false en tu computadora.
+@api = http://localhost:3100
+@origen = http://localhost:5173
+
+### ¿Está viva?
+GET {{api}}/api/salud
+
+### Registro (primero crea la invitación)
+POST {{api}}/api/auth/registro
+Origin: {{origen}}
+Content-Type: application/json
+
+{ "nombre": "Oli", "correo": "tu-correo@ejemplo.com", "clave": "escribe-una-larga", "codigo": "XXXX-XXXX-XXXX-XXXX" }
+
+### Entrar
+POST {{api}}/api/auth/entrar
+Origin: {{origen}}
+Content-Type: application/json
+
+{ "correo": "tu-correo@ejemplo.com", "clave": "escribe-una-larga" }
+
+### ¿Quién soy?
+GET {{api}}/api/auth/yo
+
+### Abrir el cofre
+POST {{api}}/api/cofre/abrir
+Origin: {{origen}}
+Content-Type: application/json
+
+{ "clave": "000000" }
+
+### Contenido
+GET {{api}}/api/contenido
+
+### Bitácora (solo administrador)
+GET {{api}}/api/admin/accesos?limite=10
+
+### Salir
+POST {{api}}/api/auth/salir
+Origin: {{origen}}
